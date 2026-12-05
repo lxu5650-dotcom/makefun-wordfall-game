@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wordfall — catch letters, spell words, beat the pile</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: linear-gradient(160deg, #0f2027, #203a43 55%, #2c5364);
+    color: #f2f5f7; min-height: 100vh; display: flex; flex-direction: column;
+    align-items: center; padding: 18px 12px 28px;
+  }
+  h1 { font-size: 42px; letter-spacing: 2px; }
+  h1 span { color: #ffd166; }
+  .tag { color: #b8c6d1; margin: 4px 0 14px; font-size: 15px; text-align: center; }
+  #hud {
+    display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+    margin-bottom: 12px; width: min(560px, 96vw);
+  }
+  .stat {
+    background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14);
+    border-radius: 10px; padding: 8px 14px; text-align: center; min-width: 96px;
+  }
+  .stat b { display: block; font-size: 22px; color: #ffd166; }
+  .stat small { color: #b8c6d1; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; }
+  #board {
+    display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px;
+    width: min(560px, 96vw); background: rgba(0,0,0,.28);
+    border: 1px solid rgba(255,255,255,.14); border-radius: 14px; padding: 10px;
+  }
+  .cell { aspect-ratio: 1; border-radius: 9px; }
+  .cell.empty { background: rgba(255,255,255,.05); }
+  .tile {
+    display: flex; align-items: center; justify-content: center;
+    font-size: clamp(20px, 5.5vw, 30px); font-weight: 800; color: #10202e;
+    background: linear-gradient(180deg, #fff8e1, #ffd166);
+    border-radius: 9px; cursor: pointer; user-select: none;
+    box-shadow: 0 3px 0 rgba(0,0,0,.35); transition: transform .08s, box-shadow .08s;
+    animation: drop .25s ease-out;
+  }
+  .tile:hover { transform: translateY(-2px); }
+  .tile.sel {
+    background: linear-gradient(180deg, #a8e063, #56ab2f); color: #fff;
+    box-shadow: 0 0 0 3px #fff, 0 3px 0 rgba(0,0,0,.35);
+    transform: translateY(-2px);
+  }
+  .tile.wild { background: linear-gradient(180deg, #fbc2eb, #a6c1ee); }
+  .tile.wild.sel { background: linear-gradient(180deg, #c471f5, #fa71cd); }
+  .tile.new { animation: drop .25s ease-out; }
+  @keyframes drop { from { transform: translateY(-14px); opacity: .2; } to { transform: none; opacity: 1; } }
+  @keyframes shake { 0%,100% { transform: none; } 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+  .shake { animation: shake .3s ease; }
+  #wordbar {
+    width: min(560px, 96vw); margin-top: 12px; display: flex; gap: 8px; align-items: center;
+  }
+  #current {
+    flex: 1; background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.2);
+    border-radius: 10px; padding: 10px 14px; font-size: 24px; font-weight: 800;
+    letter-spacing: 4px; min-height: 50px; color: #ffd166;
+  }
+  #current:empty::before { content: "click tiles to spell a word…"; font-size: 14px; font-weight: 400; letter-spacing: 0; color: #8fa3b0; }
+  button {
+    font: inherit; font-weight: 700; border: none; border-radius: 10px; cursor: pointer;
+    padding: 12px 16px; color: #10202e; background: #ffd166;
+  }
+  button.ghost { background: rgba(255,255,255,.12); color: #f2f5f7; border: 1px solid rgba(255,255,255,.25); }
+  button:active { transform: scale(.96); }
+  button:disabled { opacity: .45; cursor: default; }
+  #msg { margin-top: 10px; min-height: 22px; font-size: 15px; color: #ffd166; text-align: center; }
+  #found { margin-top: 6px; font-size: 13px; color: #b8c6d1; max-width: 560px; text-align: center; min-height: 18px; }
+  #controls { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; justify-content: center; }
+  details { margin-top: 14px; width: min(560px, 96vw); color: #b8c6d1; font-size: 14px; line-height: 1.6; }
+  details summary { cursor: pointer; color: #f2f5f7; font-weight: 700; }
+  #over {
+    position: fixed; inset: 0; background: rgba(6,14,22,.82); display: none;
+    align-items: center; justify-content: center; z-index: 10;
+  }
+  #over .card {
+    background: #16283a; border: 1px solid rgba(255,255,255,.2); border-radius: 16px;
+    padding: 28px 32px; text-align: center; max-width: 90vw;
+  }
+  #over h2 { font-size: 30px; margin-bottom: 8px; }
+  #over p { color: #b8c6d1; margin-bottom: 6px; }
+  #over .big { font-size: 44px; color: #ffd166; font-weight: 800; }
+</style>
+</head>
+<body>
+  <h1>WORD<span>FALL</span></h1>
+  <p class="tag">Letters rain down. Spell words from the pile before it reaches the top.</p>
+
+  <div id="hud">
+    <div class="stat"><b id="score">0</b><small>Score</small></div>
+    <div class="stat"><b id="best">0</b><small>Best</small></div>
+    <div class="stat"><b id="level">1</b><small>Level</small></div>
+    <div class="stat"><b id="words">0</b><small>Words</small></div>
+    <div class="stat"><b id="next">–</b><small>Next tile in</small></div>
+  </div>
+
+  <div id="board"></div>
+
+  <div id="wordbar">
+    <div id="current"></div>
+    <button id="submit" disabled>Spell it ✓</button>
+    <button id="clear" class="ghost" disabled>✕</button>
+  </div>
+  <div id="msg"></div>
+  <div id="found"></div>
+
+  <div id="controls">
+    <button id="pause" class="ghost">⏸ Pause</button>
+    <button id="restart" class="ghost">↻ Restart</button>
+    <button id="sound" class="ghost">🔊 Sound on</button>
+  </div>
+
+  <details>
+    <summary>How to play</summary>
+    <p><b>Goal:</b> keep the pile from reaching the top of the board. A new letter
+    tile drops into a random column every few seconds — faster as you level up.</p>
+    <p><b>Spell:</b> click tiles in the order you want to spell (or just type the
+    letters on your keyboard — the lowest matching tile is picked). Press
+    <b>Spell it</b> or <b>Enter</b>. Real English words of 3–7 letters clear
+    their tiles and score <b>length² × 10</b> points. Longer words pay much more:
+    a 7-letter word is worth 490.</p>
+    <p><b>Combos:</b> spell two words within 5 seconds and the second one scores
+    double, the third triple, and so on — until the chain breaks.</p>
+    <p><b>Wildcard ★:</b> a rare shimmering tile. It stands for any letter you
+    need when you submit.</p>
+    <p><b>Level up:</b> every 5 words, the rain falls faster and tiles are worth
+    the same — survival is the skill. Game over when any column fills to 8.</p>
+    <p><b>What makes it different:</b> most word games are calm and turn-based
+    (Wordle, Scrabble). Wordfall is real-time: the letters keep coming whether
+    you are ready or not, so you are always choosing between the safe short
+    word now and the big word you are one letter away from.</p>
+  </details>
+
+  <div id="over"><div class="card">
+    <h2>⛅ The pile reached the top!</h2>
+    <p>Final score</p>
+    <div class="big" id="finalScore">0</div>
+    <p id="finalWords"></p>
+    <p id="newBest"></p>
+    <br><button id="again">↻ Play again</button>
+  </div></div>
+
+<script>
+"use strict";
+/* Wordfall — a real-time falling-letter word game. No network, no assets. */
+const WORDS = new Set((`cat dog sun moon star fish bird tree book play game word fall rain snow wind fire rock king queen love hope time life hand head foot ball red blue gold fast slow big small happy smile laugh dance sing jump run walk talk read look good best kind free nice easy home work shop car bus ship road town city farm milk cake rice soup salt sand sea sky hill lake park road door wall roof bell ring song bird fish frog bear lion wolf deer duck frog goat horse mouse snake tiger zebra apple grape lemon melon peach pear plum berry bread butter cheese cream honey sugar candy pizza pasta salad fruit grape lemon mango apple melon berry kiwi plum fig date nut oat rye corn bean pea soup stew bake boil fry grill roast toast slice dice chop stir pour taste sweet sour salty bitter fresh clean dirty quick quiet loud bright dark light heavy soft hard warm cool cold hot warm calm brave smart funny silly lucky proud kind fair true free open shut lift drop push pull turn spin roll rock wave clap snap grab hold keep give take make do go see say ask try use get put set run sit lie lay pay buy sell win lose find keep seek hide show read tell call meet talk walk jump skip hop swim dive sail fly ride drive cook wash iron fold pack unpack paint draw write type read sing play work rest sleep dream wake rise fall grow pick cut dig sow reap hunt fish cook bake brew pour fill dump drop lift push pull drag carry fetch bring take send give show tell ask say call name sort pick pack stack pile pile heap mass bulk lump chunk block brick stone rock sand dust ash mud clay soil dirt root leaf stem bark wood tree bush vine rose tulip daisy lily fern moss pine oak elm ash birch maple cedar spruce willow poplar alder hazel walnut chestnut acorn seed pod bud bloom petal thorn twig log stump bark sap gum resin amber coral pearl ruby jade opal onyx quartz marble granite slate flint chalk clay sand silt loam peat turf sod lawn yard garden field meadow plain hill vale dale glen cove bay gulf port dock pier quay wharf beach shore coast cliff crag peak ridge slope bank dune reef isle cape point nest den cave hut tent camp fort wall gate arch dome tower spire roof beam post pole beam plank board nail screw bolt nut pin hook ring loop knot cord rope wire chain cable net mesh grid mesh web lace silk wool linen cotton denim canvas leather fur skin hair nail bone tooth jaw lip chin cheek brow eye ear nose mouth tongue neck chin back side hip leg arm hand foot toe heel palm fist wrist elbow knee ankle shin calf thigh chest waist belly hip rib spine skull brain heart lung liver kidney blood bone vein pulse sweat tear drop bead gem jewel crown ring band chain lock key door bell knob latch hinge bolt bar rod rod pole mast sail oar rudder keel hull deck bow stern port helm wheel rope knot anchor buoy float raft boat ship yacht ferry liner tanker tug barge canoe kayak raft surf ski skate sled cart wagon coach bus tram train plane jet rocket ship star moon sun comet meteor orbit axis pole spin roll tilt turn sway rock wave tide surf foam spray mist fog dew frost ice snow hail sleet rain storm cloud wind gale gust breeze draft chill heat warm glow beam ray shine flash spark flame blaze ember coal ash soot smoke steam vapor cloud mist fog dew frost ice snow hail sleet rain storm thunder bolt flash crash roar peal rumble groan moan sigh sob weep wail yell shout scream cheer laugh giggle grin smirk frown pout sulk rage fume storm rage fury wrath hate love adore like want need wish hope dream plan aim goal task job chore duty role part side team crew gang band club crew pack herd flock swarm hive nest brood litter cub pup kit foal calf lamb kid goat pig cow bull ox ram ewe sow boar stag doe fawn hare mole rat bat owl crow hawk eagle dove swan goose duck hen cock chick egg yolk milk wool silk fur hide horn hoof paw claw fang tusk tail mane wing fin gill scale shell bone horn antler tusk claw paw pad fur pelt pelt skin hide coat mane tail wing fin gill scale shell bone horn antler tusk claw paw pad house water brown table chair window river ocean sheep banana orange purple green white black friend family mother father sister brother baby child people school summer winter spring autumn morning night evening flower chicken bottle bridge street market music movie story world country village planet guitar piano drum violin banjo flute horn bell drum stick stone wood paper glass metal plastic rubber cotton silk wool leather gold silver copper iron steel brass tin lead zinc coal oil gas fire wood rain wind snow ice frost flame smoke steam cloud storm beach island desert jungle forest river lake pond pool stream brook creek spring well pump hose pipe tube tank drum bell wire rope cord string thread needle pin button zip hook loop knot bow tie hat cap shoe boot sock glove scarf coat dress shirt pants skirt vest belt ring watch clock phone radio tv lamp bulb candle match stick fire flame heat light dark dawn dusk noon night day week month year hour minute second clock watch timer alarm bell ring tone song tune beat rhythm rhyme poem tale myth fable legend hero villain king queen prince royal crown throne sword shield spear arrow bow helm armor knight guard soldier sailor pilot driver farmer teacher doctor nurse lawyer judge clerk boss chief head lead main core base root stem leaf flower grass wheat corn rice oat barley rye bean pea nut seed fruit apple pear plum peach grape berry melon lemon orange banana mango kiwi fig date olive palm pine oak elm ash beech birch cedar maple walnut almond pecan cocoa coffee tea milk juice water beer wine bread cake pie soup stew meat beef pork lamb fish crab shrimp squid clam snail slug worm ant bee fly moth wasp spider snake lizard frog toad newt salamander turtle crocodile alligator monkey gorilla elephant giraffe hippo rhino zebra camel donkey mule horse pony cow bull ox sheep goat pig deer rabbit squirrel raccoon badger otter beaver fox wolf coyote jackal hyena lion tiger leopard jaguar cheetah panther puma cougar bobcat lynx eagle hawk falcon owl raven crow jay finch sparrow robin wren lark dove pigeon seagull pelican stork heron crane flamingo penguin ostrich emu kiwi turkey chicken duck goose swan`).split(" "));
+WORDS.forEach(w => { if (w.length < 3 || w.length > 7) WORDS.delete(w); });
+const ROWS = 8, COLS = 8;
+const FREQ = "aaaaaaaaabbccddddeeeeeeeeeeeefffggghhiiiiiiiiiijkllllmmnnnnnnooooooooppqrrrrrrssssttttttuuuuvvwwxyyz";
+const $ = id => document.getElementById(id);
+const boardEl = $("board"), curEl = $("current"), msgEl = $("msg"),
+      scoreEl = $("score"), bestEl = $("best"), levelEl = $("level"),
+      wordsEl = $("words"), nextEl = $("next"), foundEl = $("found");
+
+let grid, selected, score, best, level, wordsCleared, combo, comboUntil,
+    dropMs, dropTimer, countTimer, over, paused, muted, audioCtx, foundWords;
+
+function beep(f, d) {
+  if (muted) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = "sine"; o.frequency.value = f;
+    g.gain.setValueAtTime(.12, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(.001, audioCtx.currentTime + d);
+    o.connect(g).connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime + d);
+  } catch (e) { /* audio unavailable */ }
+}
+
+function init() {
+  grid = Array.from({length: COLS}, () => []);
+  selected = []; score = 0; level = 1; wordsCleared = 0;
+  combo = 0; comboUntil = 0; dropMs = 2400; over = false; paused = false;
+  foundWords = [];
+  best = +(localStorage.getItem("wordfall-best") || 0);
+  bestEl.textContent = best;
+  scoreEl.textContent = "0"; levelEl.textContent = "1"; wordsEl.textContent = "0";
+  foundEl.textContent = ""; msgEl.textContent = "";
+  $("over").style.display = "none";
+  render(); updateButtons();
+  clearInterval(dropTimer); clearInterval(countTimer);
+  dropTimer = setInterval(tick, dropMs);
+  countTimer = setInterval(() => {
+    if (!over && !paused) nextEl.textContent = Math.max(0, Math.ceil((nextDrop - Date.now()) / 100) / 10) + "s";
+  }, 100);
+  nextDrop = Date.now() + dropMs;
+  for (let i = 0; i < 10; i++) dropTile(true);
+  render();
+}
+let nextDrop = Date.now() + 2400;
+
+function dropTile(silent) {
+  const col = Math.floor(Math.random() * COLS);
+  if (grid[col].length >= ROWS) { gameOver(); return false; }
+  const wild = Math.random() < 0.06;
+  const letter = wild ? "★" : FREQ[Math.floor(Math.random() * FREQ.length)].toUpperCase();
+  grid[col].push({ letter, wild, id: Math.random().toString(36).slice(2), fresh: true });
+  if (!silent) { beep(220, .06); nextDrop = Date.now() + dropMs; }
+  return true;
+}
+function tick() {
+  if (over || paused) return;
+  if (Date.now() > comboUntil) combo = 0;
+  if (!dropTile()) return;
+  render();
+}
+function render() {
+  boardEl.innerHTML = "";
+  for (let r = ROWS - 1; r >= 0; r--) {
+    for (let c = 0; c < COLS; c++) {
+      const cell = document.createElement("div");
+      const tile = grid[c][r];
+      if (!tile) { cell.className = "cell empty"; }
+      else {
+        cell.className = "tile" + (tile.wild ? " wild" : "") + (tile.fresh ? " new" : "");
+        cell.textContent = tile.letter;
+        cell.dataset.col = c; cell.dataset.row = r;
+        if (selected.some(s => s.id === tile.id)) cell.classList.add("sel");
+        cell.onclick = () => toggleSelect(c, r);
+      }
+      boardEl.appendChild(cell);
+    }
+  }
+  grid.forEach(col => col.forEach(t => t.fresh = false));
+  scoreEl.textContent = score;
+  levelEl.textContent = level;
+  wordsEl.textContent = wordsCleared;
+}
+function toggleSelect(c, r) {
+  if (over || paused) return;
+  const tile = grid[c][r];
+  if (!tile) return;
+  const i = selected.findIndex(s => s.id === tile.id);
+  if (i >= 0) selected.splice(i, 1);
+  else selected.push(tile);
+  curEl.textContent = selected.map(t => t.letter).join("");
+  beep(520, .05);
+  updateButtons(); render();
+}
+function updateButtons() {
+  $("submit").disabled = selected.length < 3;
+  $("clear").disabled = selected.length === 0;
+}
+function clearSel() {
+  selected = []; curEl.textContent = ""; updateButtons(); render();
+}
+function expandWild(word) {
+  // try every letter for each ★; accept if any completion is a real word
+  const stars = [...word].filter(ch => ch === "★").length;
+  if (!stars) return WORDS.has(word.toLowerCase()) ? word.toLowerCase() : null;
+  if (stars > 2) return null;
+  const alpha = "abcdefghijklmnopqrstuvwxyz";
+  const tryFill = (w) => {
+    const i = w.indexOf("★");
+    if (i < 0) return WORDS.has(w) ? w : null;
+    for (const ch of alpha) {
+      const hit = tryFill(w.slice(0, i) + ch + w.slice(i + 1));
+      if (hit) return hit;
+    }
+    return null;
+  };
+  return tryFill(word.toLowerCase());
+}
+function submit() {
+  if (selected.length < 3 || over) return;
+  const raw = selected.map(t => t.letter).join("");
+  const word = expandWild(raw);
+  if (!word) {
+    msgEl.textContent = "“" + raw + "” is not in the dictionary — try another word.";
+    boardEl.classList.add("shake");
+    setTimeout(() => boardEl.classList.remove("shake"), 320);
+    beep(140, .15);
+    return;
+  }
+  const now = Date.now();
+  combo = now <= comboUntil ? combo + 1 : 1;
+  comboUntil = now + 5000;
+  const pts = word.length * word.length * 10 * combo;
+  score += pts;
+  wordsCleared++;
+  foundWords.unshift(word.toUpperCase());
+  foundEl.textContent = "Found: " + foundWords.slice(0, 12).join(" · ");
+  msgEl.textContent = "“" + word.toUpperCase() + "” +" + pts + (combo > 1 ? "  (combo ×" + combo + "!)" : "");
+  for (const t of selected) {
+    for (let c = 0; c < COLS; c++) {
+      const i = grid[c].findIndex(x => x.id === t.id);
+      if (i >= 0) grid[c].splice(i, 1);
+    }
+  }
+  beep(660, .08); setTimeout(() => beep(880, .1), 90);
+  if (wordsCleared % 5 === 0) {
+    level++;
+    dropMs = Math.max(900, dropMs - 150);
+    clearInterval(dropTimer);
+    dropTimer = setInterval(tick, dropMs);
+    msgEl.textContent += "  Level up — the rain falls faster!";
+  }
+  if (score > best) { best = score; localStorage.setItem("wordfall-best", best); bestEl.textContent = best; }
+  clearSel();
+}
+function gameOver() {
+  over = true;
+  clearInterval(dropTimer); clearInterval(countTimer);
+  $("finalScore").textContent = score;
+  $("finalWords").textContent = wordsCleared + " words spelled · level " + level +
+    (foundWords.length ? " · longest: " + foundWords.reduce((a, b) => a.length >= b.length ? a : b) : "");
+  $("newBest").textContent = (score >= best && score > 0) ? "★ New best score!" : "Best: " + best;
+  $("over").style.display = "flex";
+  beep(180, .3); setTimeout(() => beep(120, .4), 200);
+}
+$("submit").onclick = submit;
+$("clear").onclick = clearSel;
+$("restart").onclick = init;
+$("again").onclick = init;
+$("pause").onclick = () => {
+  if (over) return;
+  paused = !paused;
+  $("pause").textContent = paused ? "▶ Resume" : "⏸ Pause";
+  msgEl.textContent = paused ? "Paused. Take a breath." : "";
+  if (!paused) nextDrop = Date.now() + dropMs;
+};
+$("sound").onclick = () => {
+  muted = !muted;
+  $("sound").textContent = muted ? "🔇 Sound off" : "🔊 Sound on";
+};
+document.addEventListener("keydown", e => {
+  if (over) { if (e.key === "Enter") init(); return; }
+  if (e.key === "Enter") { submit(); return; }
+  if (e.key === "Backspace") {
+    selected.pop();
+    curEl.textContent = selected.map(t => t.letter).join("");
+    updateButtons(); render(); return;
+  }
+  if (e.key === "Escape") { clearSel(); return; }
+  if (/^[a-zA-Z]$/.test(e.key)) {
+    const ch = e.key.toUpperCase();
+    let pick = null;
+    for (let c = 0; c < COLS && !pick; c++)
+      for (let r = 0; r < grid[c].length; r++)
+        if (grid[c][r].letter === ch && !selected.some(s => s.id === grid[c][r].id)) { pick = grid[c][r]; break; }
+    if (pick) { selected.push(pick); curEl.textContent = selected.map(t => t.letter).join(""); beep(520, .05); updateButtons(); render(); }
+  }
+});
+init();
+</script>
+</body>
+</html>
