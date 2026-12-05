@@ -10,7 +10,7 @@ Entry for the make.fun bounty
 
 ## Play it
 
-Open `index.html` in any browser. No server, no network, no install.
+Open `game/index.html` in any browser. No server, no network, no install.
 
 ## Rules
 
